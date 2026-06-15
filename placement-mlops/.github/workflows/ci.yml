@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build-test-train:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+      - name: Train model
+        run: python -m src.train
+
+      - name: Verify API
+        run: |
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          API_PID=$!
+          sleep 8
+          curl --fail http://127.0.0.1:8000/health
+          curl --fail -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"cgpa":8.5,"aptitude_score":85,"communication_score":80,"projects_count":3,"internships_count":1}'
+          kill $API_PID
+
+      - name: Build Docker image
+        run: docker build -t placement-mlops:ci .
+
